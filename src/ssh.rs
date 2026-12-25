@@ -10,8 +10,10 @@ use regex::Regex;
 use std::sync::Arc;
 
 use iroh::{
-    Endpoint, EndpointId, RelayConfig, RelayUrl, SecretKey,
-    endpoint::{Connection, QuicTransportConfig, RecvStream, RelayMode, SendStream, VarInt},
+    Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayUrl, SecretKey,
+    endpoint::{
+        ConnectOptions, Connection, QuicTransportConfig, RecvStream, RelayMode, SendStream, VarInt,
+    },
     protocol::{ProtocolHandler, Router},
 };
 use tokio::{
@@ -23,6 +25,7 @@ use tokio::{
 
 const COPY_BUFFER_SIZE: usize = 64 * 1024;
 const STREAM_RECEIVE_WINDOW: u32 = 4 * 1024 * 1024;
+const PIGEONS_ALPN: &[u8] = b"/pigeons/0";
 
 impl Builder {
     pub fn new() -> Self {
@@ -244,10 +247,7 @@ impl IrohSsh {
 
     pub async fn connect_pubkey(&self, endpoint_id: EndpointId) -> anyhow::Result<()> {
         let inner = self.inner.as_ref().expect("inner not set");
-        let conn = inner
-            .endpoint
-            .connect(endpoint_id, &IrohSsh::ALPN())
-            .await?;
+        let conn = connect_ssh(&inner.endpoint, endpoint_id).await?;
         let (iroh_send, iroh_recv) = conn.open_bi().await?;
         let stdin_to_iroh = copy_to_iroh(tokio::io::stdin(), iroh_send);
         let iroh_to_stdout = copy_from_iroh(iroh_recv, tokio::io::stdout());
@@ -298,6 +298,18 @@ impl IrohSsh {
     pub fn router(&self) -> Option<Router> {
         self.inner.to_owned().map(|inner| inner.router)
     }
+}
+
+async fn connect_ssh(
+    endpoint: &Endpoint,
+    remote: impl Into<EndpointAddr>,
+) -> anyhow::Result<Connection> {
+    // Both protocols carry raw SSH on the first bidirectional stream.
+    let options = ConnectOptions::new().with_additional_alpns(vec![PIGEONS_ALPN.to_vec()]);
+    let connecting = endpoint
+        .connect_with_opts(remote, &IrohSsh::ALPN(), options)
+        .await?;
+    Ok(connecting.await?)
 }
 
 fn build_ssh_command(
@@ -589,6 +601,38 @@ pub async fn dot_ssh(
 mod tests {
     use super::*;
     use clap::Parser;
+    use iroh::endpoint::presets;
+
+    #[tokio::test]
+    async fn client_connects_to_iroh_ssh_and_pigeons() -> anyhow::Result<()> {
+        for alpn in [b"/iroh/ssh".as_slice(), b"/pigeons/0"] {
+            tokio::time::timeout(Duration::from_secs(5), exchange_banner(alpn)).await??;
+        }
+        Ok(())
+    }
+
+    async fn exchange_banner(alpn: &[u8]) -> anyhow::Result<()> {
+        let server = Endpoint::builder(presets::Minimal)
+            .alpns(vec![alpn.to_vec()])
+            .bind()
+            .await?;
+        let client = Endpoint::builder(presets::Minimal).bind().await?;
+        let accept = async {
+            let incoming = server.accept().await.expect("server closed");
+            anyhow::Ok(incoming.await?)
+        };
+        let (outgoing, incoming) = tokio::try_join!(connect_ssh(&client, server.addr()), accept)?;
+        assert_eq!(incoming.alpn(), alpn);
+
+        const BANNER: &[u8] = b"SSH-2.0-client\r\n";
+        let (mut send, _) = outgoing.open_bi().await?;
+        send.write_all(BANNER).await?;
+        let (_, mut recv) = incoming.accept_bi().await?;
+        let mut buf = [0; BANNER.len()];
+        recv.read_exact(&mut buf).await?;
+        assert_eq!(buf, BANNER);
+        Ok(())
+    }
 
     fn args_of(cmd: &Command) -> Vec<String> {
         cmd.as_std()
