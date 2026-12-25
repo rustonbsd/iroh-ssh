@@ -2,7 +2,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use clap::{ArgAction, Args, Parser, Subcommand};
 
-const TARGET_HELP: &str = "Target in the form user@ENDPOINT_ID";
+const TARGET_HELP: &str = "user@ENDPOINT_ID of an iroh-ssh server or Pigeons roost";
 const RELAY_URL_HELP: &str = "Use only these relay servers, replacing the defaults (repeatable)";
 const EXTRA_RELAY_URL_HELP: &str = "Add relay servers alongside the defaults (repeatable)";
 const KEY_DIR_HELP: &str = "Directory for iroh-ssh identity keys (default: ~/.ssh)";
@@ -50,7 +50,7 @@ pub enum Cmd {
 
 #[derive(Args, Clone, Debug)]
 pub struct ProxyArgs {
-    #[arg(help = "Proxy Endpoint ID")]
+    #[arg(help = "Endpoint ID of an iroh-ssh server or Pigeons roost")]
     pub endpoint_id: String,
 
     #[arg(long, value_name = "URL", help = RELAY_URL_HELP, action = ArgAction::Append)]
@@ -226,5 +226,4 @@ pub struct ServiceArgs {
 
     #[arg(long, value_name = "URL", help = EXTRA_RELAY_URL_HELP, action = ArgAction::Append)]
     pub extra_relay_url: Vec<String>,
-
 }

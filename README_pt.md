@@ -92,6 +92,9 @@ Verifique se a instalação foi bem-sucedida
 
 Funciona através de qualquer firewall, NAT ou rede privada. Nenhuma configuração necessária.
 
+Você também pode usar o ID do endpoint exibido pelo comando [`pigeons roost`](https://github.com/n0-computer/pigeons).
+Tanto `iroh-ssh user@ENDPOINT_ID` quanto `iroh-ssh proxy ENDPOINT_ID` negociam o protocolo automaticamente.
+
 ![Conectando ao servidor remoto](/media/t-rec_connect.gif)
 <br>
 
